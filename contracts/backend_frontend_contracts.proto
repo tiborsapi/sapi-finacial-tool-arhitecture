@@ -55,6 +55,17 @@ message Invoice {
   string created_at = 9;
 }
 
+message Budget {
+  string id = 1;
+  string category = 2;
+  int64 limit_cents = 3;
+  int64 spent_cents = 4;
+  string month = 5;
+  string description = 6;
+  string created_at = 7;
+  string updated_at = 8;
+}
+
 message RegisterRequest {
   string email = 1;
   string password = 2;
@@ -136,6 +147,48 @@ message CreateInvoiceRequest {
   string notes = 6;
 }
 
+message CreateBudgetRequest {
+  string category = 1;
+  int64 limit_cents = 2;
+  int64 spent_cents = 3;
+  string month = 4;
+  string description = 5;
+}
+
+message UpdateBudgetRequest {
+  string id = 1;
+  string category = 2;
+  int64 limit_cents = 3;
+  int64 spent_cents = 4;
+  string month = 5;
+  string description = 6;
+}
+
+message GetBudgetRequest {
+  string id = 1;
+}
+
+message DeleteBudgetRequest {
+  string id = 1;
+}
+
+message ListBudgetsRequest {
+  int32 page = 1;
+  int32 per_page = 2;
+  string q = 3;
+  string category = 4;
+  string month = 5;
+  string sort_by = 6;
+  string sort_order = 7;
+}
+
+message ListBudgetsResponse {
+  repeated Budget data = 1;
+  int32 total_items = 2;
+  int64 total_limit_cents = 3;
+  int64 total_spent_cents = 4;
+}
+
 service AuthService {
   rpc Register(RegisterRequest) returns (AuthResponse);
   rpc Login(LoginRequest) returns (AuthResponse);
@@ -162,6 +215,14 @@ service SummaryService {
 service InvoiceService {
   rpc CreateInvoice(CreateInvoiceRequest) returns (Invoice);
   rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse);
+}
+
+service BudgetService {
+  rpc ListBudgets(ListBudgetsRequest) returns (ListBudgetsResponse);
+  rpc GetBudget(GetBudgetRequest) returns (Budget);
+  rpc CreateBudget(CreateBudgetRequest) returns (Budget);
+  rpc UpdateBudget(UpdateBudgetRequest) returns (Budget);
+  rpc DeleteBudget(DeleteBudgetRequest) returns (Empty);
 }
 
 message GetTransactionRequest {
