@@ -275,7 +275,32 @@ The database layer must support application security requirements:
 - avoid exposing raw database credentials to the frontend;
 - validate all data before persistence.
 
-## 14. Future extension considerations
+## 14. Bank statement import tables (implemented)
+
+Migration `0003_bank_import.sql` (idempotent) adds the storage for imported bank statements.
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `import_batches` | One row per import, with what was read and saved | `id`, `file_name`, `imported_at`, `period_from`/`period_to`, `rows_read`, `imported`, `left_out`, `already_present`, `total_in_cents`, `total_out_cents`, `days_checked`, `days_mismatched`, `category_totals` (JSONB), `reverted_at` |
+| `learned_categories` | Category the user chose for a name, applied first on later imports | `key` (PK, for example `in=POPESCU MARIA`), `direction` (`in`/`out`), `bank_category` |
+| `deposit_ledger` | Money put into term deposits, so a maturity imports only its interest | `account` (PK), `amount_cents` (> 0), `opened_on`, `closed`, `batch_id`, `closed_batch_id` |
+
+`incomes` and `expenses` gain:
+
+- `currency CHAR(3)`: `USD` (default, typed entries) or `RON` (imported);
+- `origin`: `manual` (default) or `bt`;
+- `bank_ref`, `bank_category`, `import_batch_id` (foreign key to `import_batches`).
+
+Integrity rules:
+
+- `*_origin_consistent`: a `bt` row has an import and a bank category; a `manual` row has no bank fields.
+- A unique partial index on `bank_ref` (where it is not null) makes importing the same transaction twice impossible.
+- An import cannot be deleted while entries still reference it; the ledger's batch references become null when an import is removed.
+- Reverting deletes only the entries with that `import_batch_id`; typed entries are never touched.
+
+Statement files are not stored. Only the fields above are saved, so no full detail text, account holder or PDF is in the database.
+
+## 15. Future extension considerations
 
 The schema is designed for future enhancement without major redesign.
 
@@ -288,6 +313,6 @@ Possible additions:
 - reporting snapshots or analytics tables;
 - audit trail tables for data changes.
 
-## 15. Summary
+## 16. Summary
 
 The database architecture for the Finance Management web application is a relational model built around a user-owned transaction ledger. PostgreSQL is the recommended production database, with SQLite suitable for local development. The schema is designed to maintain integrity, support common finance queries, and provide a clean path for future expansion without requiring a major redesign.

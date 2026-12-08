@@ -181,3 +181,145 @@ message ListInvoicesResponse {
   repeated Invoice invoices = 1;
   int32 total = 2;
 }
+
+// ---- Bank statement import (Banca Transilvania). Implemented as REST/JSON. ----
+// The PDF is read in the browser; none of these messages carries the file, its
+// full detail text, the account holder or the statement password.
+
+enum BankDirection {
+  BANK_DIRECTION_UNSPECIFIED = 0;
+  IN = 1;
+  OUT = 2;
+}
+
+message DepositLedgerEntry {
+  int64 amount_cents = 1;
+  string opened_on = 2;
+  bool closed = 3;
+}
+
+message ImportContextResponse {
+  map<string, string> learned = 1;                    // key -> bank_category
+  map<string, DepositLedgerEntry> deposit_ledger = 2; // account -> entry
+}
+
+message DuplicateRow {
+  BankDirection direction = 1;
+  string received_on = 2;
+  int64 amount_cents = 3;
+  string name = 4;
+  string bank_ref = 5;
+}
+
+message FindDuplicatesRequest {
+  repeated DuplicateRow rows = 1;
+}
+
+message DuplicateMatch {
+  string kind = 1; // ref | same | renamed | manual
+  string record_id = 2;
+}
+
+message FindDuplicatesResponse {
+  repeated DuplicateMatch matches = 1; // one per row; unset when no match
+}
+
+message ImportRow {
+  BankDirection direction = 1;
+  string received_on = 2;
+  int64 amount_cents = 3;
+  string name = 4;
+  string note = 5;
+  string bank_category = 6;
+  string bank_ref = 7;
+}
+
+message LearnedCategory {
+  string key = 1;
+  BankDirection direction = 2;
+  string bank_category = 3;
+}
+
+message DepositChange {
+  string account = 1;
+  string kind = 2; // open | close | cancel | principal
+  int64 amount_cents = 3;
+  string date = 4;
+}
+
+message RenameEntry {
+  string record_id = 1;
+  BankDirection direction = 2;
+  string name = 3;
+}
+
+message CreateImportRequest {
+  string file_name = 1;
+  string period_from = 2;
+  string period_to = 3;
+  int32 rows_read = 4;
+  int32 left_out = 5;
+  int32 already_present = 6;
+  int32 days_checked = 7;
+  int32 days_mismatched = 8;
+  repeated ImportRow rows = 9;
+  repeated LearnedCategory learned = 10;
+  repeated DepositChange deposits = 11;
+  repeated RenameEntry renames = 12;
+}
+
+message ImportBatch {
+  string id = 1;
+  string file_name = 2;
+  string imported_at = 3;
+  string period_from = 4;
+  string period_to = 5;
+  int32 rows_read = 6;
+  int32 imported = 7;
+  int32 left_out = 8;
+  int32 already_present = 9;
+  int64 total_in_cents = 10;
+  int64 total_out_cents = 11;
+  int32 days_checked = 12;
+  int32 days_mismatched = 13;
+  map<string, int64> category_totals = 14;
+  string reverted_at = 15;
+  string revert_deadline = 16;
+  bool can_revert = 17;
+}
+
+message ListImportsResponse {
+  repeated ImportBatch imports = 1; // the REST endpoint returns the bare array
+}
+
+message RevertImportRequest {
+  string id = 1;
+  string confirm = 2; // must be exactly "REVERT"
+}
+
+message DeleteImportRequest {
+  string id = 1;
+}
+
+message RecategorizeRequest {
+  string kind = 1; // incomes | expenses
+  string id = 2;
+  string bank_category = 3;
+  string learned_key = 4;
+}
+
+message RecategorizeResponse {
+  int64 updated = 1;
+  string category = 2;
+  string bank_category = 3;
+}
+
+service BankImportService {
+  rpc GetImportContext(Empty) returns (ImportContextResponse);       // GET  /api/imports/context
+  rpc FindDuplicates(FindDuplicatesRequest) returns (FindDuplicatesResponse); // POST /api/imports/duplicates
+  rpc CreateImport(CreateImportRequest) returns (ImportBatch);       // POST /api/imports
+  rpc ListImports(Empty) returns (ListImportsResponse);              // GET  /api/imports
+  rpc RevertImport(RevertImportRequest) returns (ImportBatch);       // POST /api/imports/:id/revert
+  rpc DeleteImport(DeleteImportRequest) returns (Empty);             // DELETE /api/imports/:id
+  rpc Recategorize(RecategorizeRequest) returns (RecategorizeResponse); // PATCH /api/bank-entries/:kind/:id/category
+}

@@ -1,0 +1,2 @@
+# Bank statements are private: never commit one.
+*.pdf
