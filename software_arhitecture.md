@@ -165,7 +165,18 @@ Responsible for:
 - summary for selected periods;
 - future reporting features such as filters and trend overview.
 
-### 6.6 Repository and data access layer
+### 6.6 Bank statement import service
+
+Imports a Banca Transilvania PDF statement into income and expenses. The work is split at a privacy boundary:
+
+- **In the browser:** pdf.js (with a worker bundled into the frontend, never loaded from a CDN) turns the PDF into positioned text lines. A TypeScript reader then follows the BT reading specification: it finds the columns, the day blocks, the names and notes, the categories and the deposits, and checks the result against the bank's printed daily totals and running balance. The user reviews every row.
+- **In the local backend:** the service validates the reviewed rows, finds duplicates, writes an import (batch plus rows) in one database transaction, keeps the history, reverts an import within 30 days, remembers chosen categories and tracks deposits.
+
+The PDF, its full detail text, the account holder and the statement password never reach the backend. The duplicate check receives only direction, date, amount, name and bank reference, and the import receives only the fields it stores. Import log events carry ids and counts only.
+
+The reader runs in TypeScript because the specification's rules use regular-expression lookarounds, which the Rust `regex` crate does not support.
+
+### 6.7 Repository and data access layer
 
 This layer abstracts database access and handles:
 
@@ -275,6 +286,18 @@ The backend should expose a REST API with JSON payloads.
 - GET /api/invoices
 - POST /api/invoices
 
+### Bank statement import endpoints (implemented)
+
+- GET /api/imports/context: remembered categories and the deposit ledger, used while reading
+- POST /api/imports/duplicates: for each statement row, the existing entry it matches (`ref`, `same`, `renamed` or `manual`), or none
+- POST /api/imports: saves one reviewed import in a single transaction (201)
+- GET /api/imports: import history with `can_revert` and `revert_deadline`
+- POST /api/imports/:id/revert: body `{"confirm":"REVERT"}`; within 30 days; removes only that import's entries
+- DELETE /api/imports/:id: removes a reverted import from the history
+- PATCH /api/bank-entries/:kind/:id/category: recategorizes every imported entry with the same name and remembers the choice
+
+Imported entries on `/api/incomes` and `/api/expenses` carry `currency` (RON), `origin` (`bt`) and `bank_category`. PUT on them returns 422 and DELETE returns 409. List responses add `totals_by_currency`.
+
 ### API conventions
 
 - Use HTTP status codes consistently.
@@ -341,6 +364,8 @@ The system must provide enough visibility for debugging and operational maintena
 - database connection and query monitoring;
 - performance tracking for critical endpoints;
 - automated alerts for failed deployments or elevated error rates.
+
+Bank import events: `bank_import_created`, `bank_import_reverted`, `bank_import_removed_from_history`, `bank_entry_recategorized` (ids and counts only, never names or amounts).
 
 ### Log examples
 

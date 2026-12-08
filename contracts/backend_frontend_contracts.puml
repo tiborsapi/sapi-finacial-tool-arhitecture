@@ -83,6 +83,16 @@ class "SummaryResponse" as SumMsg {
   + total_expenses: string
   + net_balance: string
   + transaction_count: int32
+
+  interface "BankImportService" as BankS {
+    + GetImportContext(Empty) : ImportContextResponse
+    + FindDuplicates(FindDuplicatesRequest) : FindDuplicatesResponse
+    + CreateImport(CreateImportRequest) : ImportBatch
+    + ListImports(Empty) : ListImportsResponse
+    + RevertImport(RevertImportRequest) : ImportBatch
+    + DeleteImport(DeleteImportRequest) : Empty
+    + Recategorize(RecategorizeRequest) : RecategorizeResponse
+  }
 }
 
 BE ..> AuthS
@@ -90,11 +100,19 @@ BE ..> TxnS
 BE ..> CatS
 BE ..> SumS
 BE ..> InvS
+BE ..> BankS
 
 FE ..> AuthS
 FE ..> TxnS
 FE ..> CatS
 FE ..> SumS
 FE ..> InvS
+FE ..> BankS
+
+note right of FE
+  Bank statement PDFs are read in the browser
+  (pdf.js, bundled worker). Only reviewed rows
+  are sent to BankImportService.
+end note
 
 @enduml
