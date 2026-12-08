@@ -104,25 +104,21 @@ Constraints:
 
 ### 4.4 invoices
 
-Stores invoice details associated with transactions or invoice-related entries.
+The implemented invoice component stores payment obligations independently from the current income table. A transaction reference is optional until the expense/transaction model is unified.
 
-Columns:
+Columns in the current migration:
 
-- id: UUID or BIGSERIAL
-- user_id: UUID or BIGINT, foreign key to users.id
-- transaction_id: UUID or BIGINT, foreign key to transactions.id, nullable
-- invoice_number: VARCHAR(100), nullable
-- amount: DECIMAL(12,2)
-- issue_date: DATE
-- due_date: DATE, nullable
-- notes: TEXT, nullable
-- created_at: TIMESTAMP WITH TIME ZONE
+- id: UUID primary key;
+- transaction_id: UUID, nullable;
+- invoice_number: TEXT, required, 1–120 characters;
+- amount_cents: BIGINT, required and positive;
+- issued_on: DATE, required;
+- due_on: DATE, required and on or after `issued_on`;
+- status: `open` or `paid`, default `open`;
+- notes: TEXT, nullable, maximum 500 characters;
+- created_at and updated_at: TIMESTAMP WITH TIME ZONE.
 
-Constraints:
-
-- user_id must exist in users;
-- transaction_id may be null but must reference a valid transaction if provided;
-- amount must be greater than zero.
+The API derives `overdue` when an open invoice has a due date before the current date; it is not stored as a third database value. Indexes support due-date, status, and transaction lookups.
 
 ## 5. Relationships
 

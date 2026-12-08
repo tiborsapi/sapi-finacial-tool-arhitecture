@@ -176,6 +176,10 @@ This layer abstracts database access and handles:
 
 ## 7. Data model
 
+### Invoice management component
+
+The invoice service manages invoice metadata independently from expenses and optionally associates an invoice with a transaction. It exposes CRUD operations and a status transition endpoint. `overdue` is derived from an open invoice whose due date has passed, avoiding a scheduled job and keeping status consistent on every read.
+
 The database should include the following main entities:
 
 ### User

@@ -53,6 +53,8 @@ message Invoice {
   string due_date = 7;
   string notes = 8;
   string created_at = 9;
+  string status = 10;
+  string updated_at = 11;
 }
 
 message RegisterRequest {
@@ -136,6 +138,11 @@ message CreateInvoiceRequest {
   string notes = 6;
 }
 
+message UpdateInvoiceStatusRequest {
+  string id = 1;
+  string status = 2;
+}
+
 service AuthService {
   rpc Register(RegisterRequest) returns (AuthResponse);
   rpc Login(LoginRequest) returns (AuthResponse);
@@ -162,6 +169,7 @@ service SummaryService {
 service InvoiceService {
   rpc CreateInvoice(CreateInvoiceRequest) returns (Invoice);
   rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse);
+  rpc UpdateInvoiceStatus(UpdateInvoiceStatusRequest) returns (Invoice);
 }
 
 message GetTransactionRequest {
