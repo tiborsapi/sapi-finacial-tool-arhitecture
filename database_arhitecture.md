@@ -88,6 +88,7 @@ Columns:
 - category_id: UUID or BIGINT, foreign key to categories.id, nullable
 - type: VARCHAR(20) or ENUM
 - amount: DECIMAL(12,2)
+- currency: CHAR(3), default 'USD'
 - date: DATE
 - description: TEXT, nullable
 - invoice_reference: VARCHAR(255), nullable
@@ -99,8 +100,11 @@ Constraints:
 - user_id must exist in users;
 - category_id may be null but, if provided, must exist in categories;
 - type must be one of: income, expense;
+- currency must be three upper-case letters (an ISO 4217 code); the application further limits it to the supported currencies;
 - amount must be greater than zero;
 - date must be non-null;
+
+Implementation note: the MVP stores income records in an `incomes` table whose amount is an integer number of minor units (`amount_cents BIGINT`). Its `currency` column was added in a backward-compatible migration, and rows without a currency are USD.
 
 ### 4.4 invoices
 
@@ -123,6 +127,26 @@ Constraints:
 - user_id must exist in users;
 - transaction_id may be null but must reference a valid transaction if provided;
 - amount must be greater than zero.
+
+### 4.5 exchange_rates
+
+Stores the reference exchange rates used to convert records into the display currency. Rates are quoted against EUR (1 EUR = `rate` units of the currency), so EUR itself has no row.
+
+Columns:
+
+- rate_date: DATE
+- currency: CHAR(3)
+- rate: NUMERIC(18,8)
+- source: VARCHAR(32), `provider` or `manual`
+- created_at: TIMESTAMP WITH TIME ZONE
+
+Constraints:
+
+- the primary key is (rate_date, currency), so there is one rate per currency and day;
+- currency must be three upper-case letters;
+- rate must be greater than zero;
+- a manual rate replaces a provider rate of the same day, and a provider refresh never replaces a manual rate;
+- there is no foreign key to transactions: records and rates are joined by currency code and date when records are listed.
 
 ## 5. Relationships
 
@@ -151,6 +175,12 @@ Constraints:
 - One transaction may have zero or one invoice record.
 - One invoice may belong to one transaction.
 
+### Currency to exchange rates
+
+- A record refers to its currency by code, not by foreign key.
+- Each currency other than EUR has at most one rate per day.
+- To convert a record, the rate in effect on the record date is used, and a rate older than 7 days counts as missing.
+
 ## 6. Data integrity rules
 
 The database should enforce the following rules:
@@ -161,6 +191,9 @@ The database should enforce the following rules:
 - invoice amount must be positive;
 - transaction type must be limited to valid values;
 - foreign keys must prevent orphaned records;
+- currency codes must be three upper-case letters;
+- exchange rates must be positive and unique per currency and day;
+- text is stored as UTF-8 and the length limits count characters, not bytes, so accented Hungarian text is stored unchanged;
 - date fields must not be null when required;
 - soft-delete behavior may be considered later if needed.
 
@@ -189,6 +222,7 @@ CREATE TABLE transactions (
     category_id UUID REFERENCES categories(id) ON DELETE SET NULL,
     type VARCHAR(20) NOT NULL CHECK (type IN ('income', 'expense')),
     amount DECIMAL(12,2) NOT NULL CHECK (amount > 0),
+    currency CHAR(3) NOT NULL DEFAULT 'USD' CHECK (currency ~ '^[A-Z]{3}$'),
     date DATE NOT NULL,
     description TEXT,
     invoice_reference VARCHAR(255),
@@ -207,6 +241,19 @@ CREATE TABLE invoices (
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Rates are quoted against EUR: 1 EUR = rate units of the currency.
+CREATE TABLE exchange_rates (
+    rate_date DATE NOT NULL,
+    currency CHAR(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    rate NUMERIC(18,8) NOT NULL CHECK (rate > 0),
+    source VARCHAR(32) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (rate_date, currency)
+);
+
+CREATE INDEX transactions_currency_idx ON transactions (currency);
+CREATE INDEX exchange_rates_lookup_idx ON exchange_rates (currency, rate_date DESC);
 ```
 
 ## 8. Query patterns
@@ -218,7 +265,10 @@ The database should support efficient access for common operations:
 - calculate total income and total expenses for a period;
 - retrieve a user’s category list;
 - get invoice records associated with transactions;
-- fetch a single transaction or invoice by id.
+- fetch a single transaction or invoice by id;
+- filter transactions by currency;
+- list transactions with their amount converted into a display currency, using for each record the newest rate of its currency and of the display currency that is on or before the record date and at most 7 days older (a future-dated record uses the latest rate); a record without a usable rate gets no converted amount and is left out of the total;
+- find the rates in effect on a given date.
 
 ## 9. Indexing strategy
 
@@ -230,7 +280,9 @@ Indexes should be added for high-use access patterns, for example:
 - transactions.user_id + date index;
 - categories.user_id index;
 - invoices.user_id index;
-- invoices.transaction_id index.
+- invoices.transaction_id index;
+- transactions.currency index;
+- exchange_rates (currency, rate_date DESC) index for the rate lookup.
 
 ## 10. Migration strategy
 
@@ -242,6 +294,8 @@ Recommended process:
 - run migration scripts during deployment;
 - validate existing data before destructive changes;
 - keep migration history versioned in source control.
+
+Example: the multi-currency feature is backward compatible. The `currency` column (`0002_add_income_currency`) defaults to USD, so existing rows and older clients keep working, and `exchange_rates` (`0003_create_exchange_rates`) is a new table, so no existing data has to be rewritten.
 
 ## 11. Backup and recovery
 
@@ -286,7 +340,9 @@ Possible additions:
 - tags or labels table;
 - recurring invoice table;
 - reporting snapshots or analytics tables;
-- audit trail tables for data changes.
+- audit trail tables for data changes;
+- currencies with other than two minor-unit digits, which would need a minor unit per currency;
+- stored per-user language and display currency preferences (they are kept in the browser for now).
 
 ## 15. Summary
 

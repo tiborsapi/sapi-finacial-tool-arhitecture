@@ -25,6 +25,8 @@ The main architectural goals are:
 - The application must support reliable transaction creation and editing.
 - The architecture should be easy to test and deploy.
 - The system must be compatible with a standard cloud deployment model.
+- The user interface must be available in English and Hungarian, and the user must be able to switch the language at any time.
+- Records may be stored in different currencies. The application must show totals and amounts in one display currency chosen by the user, without changing the stored values.
 
 ## 4. High-level architecture
 
@@ -52,6 +54,8 @@ The application follows a three-tier architecture:
   - Add/edit transaction form
   - Invoice entry form
   - Summary and filter view
+  - Language selector and display currency selector
+  - Currency field in the add/edit form
 
 - Backend API
   - Auth service
@@ -59,6 +63,8 @@ The application follows a three-tier architecture:
   - Category service
   - Invoice service
   - Summary service
+  - Currency service (supported currencies)
+  - Exchange rate service (stored rates, manual rates, provider client)
   - Validation layer
   - Repository/data access layer
 
@@ -67,6 +73,7 @@ The application follows a three-tier architecture:
   - transactions
   - categories
   - invoices
+  - exchange_rates
   - maybe recurring entries in future versions
 
 ## 5. Architecture style
@@ -83,6 +90,7 @@ The frontend is organized into the following concerns:
 - validation and input rules
 - API client layer
 - utilities and formatting helpers
+- internationalization layer (language dictionaries, language detection, locale-aware formatting)
 
 The frontend should use a clean React structure, with state normalized and server data handled in a predictable way.
 
@@ -107,6 +115,7 @@ Example backend structure:
     - db/
     - repositories/
     - migrations/
+    - rate_provider/ (client of the external exchange rate service)
   - security/
     - auth/
     - session/
@@ -174,6 +183,40 @@ This layer abstracts database access and handles:
 - result mapping to domain models;
 - data filtering and sorting logic.
 
+### 6.7 Currency and exchange rate service
+
+Responsible for:
+
+- exposing the supported currencies (USD, EUR, GBP, CHF, HUF, RON) and the default currency (USD) through `GET /api/currencies`;
+- validating the currency of every record and every filter (error code `CURRENCY_UNSUPPORTED`);
+- storing exchange rates quoted against EUR, the pivot currency (1 EUR = `rate` units of the currency), one rate per currency and day;
+- accepting manual rates, which a provider refresh never overwrites;
+- fetching reference rates from an ECB-based provider (Frankfurter API) at start-up, then once a day in the background, on demand through `POST /api/exchange-rates/refresh`, and for the date of every record that is created or updated (the rates of up to 100 recent record dates are backfilled per refresh);
+- converting records into the display currency when they are listed.
+
+Conversion rules:
+
+- amounts are integer minor units and rates are decimals, so no floating-point arithmetic is involved: `converted = ROUND(amount × rate[to] / rate[from])`;
+- the rate in effect on the record date is used (a future-dated record uses the latest rate); EUR has the rate 1 and no stored row;
+- a rate older than 7 days relative to the record date counts as missing;
+- each record is rounded on its own (half away from zero), so the total always equals the sum of the converted amounts shown;
+- a record without a usable rate is excluded from the total and returned with `converted_amount_cents = null`, and the response is marked `incomplete` with the `unconverted_count` and the date of the newest rate used (`rates_as_of`);
+- saving a record never depends on the provider: a failed fetch is only logged.
+
+Privacy: the provider receives only currency codes and dates, never amounts, sources, or descriptions.
+
+### 6.8 Localization
+
+The language of the user interface is a frontend concern. The backend stays language-neutral and sends English messages together with stable error codes.
+
+- Supported languages are English (`en`) and Hungarian (`hu`), implemented with i18next and react-i18next. Each dictionary is a TypeScript object typed with the same `Messages` type, so a missing or extra key is a compile error.
+- The language is taken from the stored choice (`localStorage` key `finwell.language`), then from the browser language. Regional variants such as `hu-HU` count as `hu`, and the fallback is `en`.
+- Money and dates are formatted with `Intl` for the locale of the language (`en-US`, `hu-HU`). The amount input accepts both "." and "," as the decimal separator.
+- Stored values are never translated. A category stays English in the database and in the API, and the label is looked up as `category.<value>`.
+- An API error is shown by looking up `errors.api.<code>` in the current language and falling back to the English message of the server, then to a generic message.
+- Switching the language also updates `document.documentElement.lang` and `document.title`.
+- The display currency is stored in `localStorage` under `finwell.displayCurrency` (default USD). Both preferences are kept in the browser only; there are no server-side user settings in the MVP.
+
 ## 7. Data model
 
 The database should include the following main entities:
@@ -201,6 +244,7 @@ The database should include the following main entities:
 - category_id
 - type
 - amount
+- currency (ISO 4217 code, for example USD or HUF)
 - date
 - description
 - invoice_reference
@@ -219,12 +263,21 @@ The database should include the following main entities:
 - notes
 - created_at
 
+### ExchangeRate
+
+- rate_date
+- currency
+- rate (1 EUR = rate units of the currency)
+- source (`provider` or `manual`)
+- created_at
+
 ### Design notes
 
 - Each transaction belongs to one user.
 - Each category belongs to one user.
 - Invoices may be associated with a transaction when relevant.
-- Amounts should be stored as precise decimal values, not floating-point text values.
+- Amounts should be stored as precise decimal values, not floating-point text values. The implemented MVP stores integer minor units (cents) instead; every supported currency has two minor-unit digits.
+- An amount is always stored in the currency of its record. Conversion happens only when records are read and is never written back.
 
 ## 8. Communication flow
 
@@ -255,6 +308,23 @@ The database should include the following main entities:
 4. Backend returns JSON summary to frontend.
 5. Frontend renders the financial overview.
 
+### Display currency flow
+
+1. The user chooses a display currency in the frontend, which remembers the choice in the browser.
+2. The frontend requests `GET /api/incomes?display_currency=HUF` together with the usual filters.
+3. For every record, the backend finds the rate of the record currency and the rate of the display currency in effect on the record date.
+4. The backend converts and rounds each record and sums the converted amounts.
+5. The backend returns the rows with their converted amounts, the total, the `incomplete` flag, `unconverted_count`, and `rates_as_of`.
+6. The frontend formats the values for the current language and shows a notice when the total is incomplete.
+
+### Exchange rate refresh flow
+
+1. At start-up and then every 24 hours, the backend requests the latest rates (base EUR) from the provider.
+2. The backend stores one row per currency and date. Manual rates are kept.
+3. The backend backfills the rates for the most recent record dates.
+4. When a record is created or updated, the rates of its date are fetched if missing. A failure is logged and the record is saved anyway.
+5. An operator can force a refresh with `POST /api/exchange-rates/refresh`, which answers `503 RATES_UNAVAILABLE` when the provider cannot be reached.
+
 ## 9. API design
 
 The backend should expose a REST API with JSON payloads.
@@ -274,6 +344,10 @@ The backend should expose a REST API with JSON payloads.
 - GET /api/summary
 - GET /api/invoices
 - POST /api/invoices
+- GET /api/currencies
+- GET /api/exchange-rates (optional `date` query parameter)
+- PUT /api/exchange-rates (stores a manual rate)
+- POST /api/exchange-rates/refresh
 
 ### API conventions
 
@@ -281,6 +355,9 @@ The backend should expose a REST API with JSON payloads.
 - Validate request payloads before processing.
 - Return structured responses for both success and failure.
 - Protect all user-owned data routes with authentication middleware.
+- Records carry an ISO 4217 `currency`. A request that omits it is treated as USD, so older clients keep working.
+- List endpoints accept `display_currency` (default USD) for the converted amounts and the total, and `currency` to show only records stored in one currency. Sorting by amount uses the converted amount.
+- Error responses have the form `{ "error": "<English message>", "code": "<STABLE_CODE>" }`. The frontend translates the code (for example `CURRENCY_UNSUPPORTED`, `RATE_INVALID`, `RATES_UNAVAILABLE`, `AMOUNT_NOT_POSITIVE`).
 
 ## 10. Security architecture
 
@@ -305,6 +382,7 @@ The application should follow secure design principles.
 - Restrict database access to application services only.
 - Do not log sensitive personal or financial payloads.
 - Validate all input at the boundary.
+- Send only currency codes and dates to the exchange rate provider, never amounts, sources, or descriptions.
 
 ### Web security headers
 
@@ -330,6 +408,11 @@ The system should be deployed as a cloud-based web application.
 
 This deployment model allows for simple staging and production environments with minimal operational complexity.
 
+### Exchange rate configuration
+
+- `EXCHANGE_RATE_REFRESH`: automatic rate fetching is on by default; the value `off` disables it (for example in tests or offline environments), and manual rates still work.
+- `EXCHANGE_RATE_PROVIDER_URL`: base URL of the rate provider, `https://api.frankfurter.dev/v1` by default.
+
 ## 12. Observability and operations
 
 The system must provide enough visibility for debugging and operational maintenance.
@@ -348,7 +431,8 @@ The system must provide enough visibility for debugging and operational maintena
 - API failures;
 - transaction validation errors;
 - database errors;
-- unusually slow request times.
+- unusually slow request times;
+- failed exchange rate refreshes and records without a usable rate.
 
 ## 13. Testing strategy
 
@@ -359,21 +443,24 @@ The architecture must support testability.
 - validation routines;
 - summary calculation logic;
 - amount and date handling;
-- business rules.
+- business rules;
+- currency validation, listing filter validation, and the mapping of errors to stable codes.
 
 ### Integration tests
 
 - API behavior;
 - database operations;
 - authorization rules;
-- transaction workflows.
+- transaction workflows;
+- database constraints for currencies and exchange rates, including the precision of stored rates and the storage of accented Hungarian text.
 
 ### End-to-end tests
 
 - login flow;
 - create/edit/delete transaction;
 - summary view;
-- validation errors and user feedback.
+- validation errors and user feedback;
+- switching the language and the display currency.
 
 Use automated testing in CI before deployment.
 
@@ -388,7 +475,9 @@ Possible future features:
 - rich analytics;
 - multi-category budgets;
 - multi-user or family support;
-- localization and reporting enhancements.
+- more languages (a new dictionary typed with the shared `Messages` type and one entry in the language list);
+- more currencies (one entry in the backend and frontend lists; a currency without two minor-unit digits also needs a per-currency minor unit);
+- reporting enhancements.
 
 The architecture can absorb these features by extending the existing service and repository layers.
 
@@ -399,14 +488,16 @@ The architecture can absorb these features by extending the existing service and
 - inadequate validation may lead to data integrity issues;
 - poor session security may expose confidential financial data;
 - missing monitoring may delay detection of production issues;
-- weak architecture boundaries may make future features harder to add.
+- weak architecture boundaries may make future features harder to add;
+- an unavailable exchange rate provider leaves totals incomplete, which is mitigated by stored rates, manual rates, and a visible notice.
 
 ### Assumptions
 
 - the application is used by one authenticated user per account;
 - the MVP does not integrate with banking APIs;
 - data is stored in a secure application environment;
-- browser-based access is the primary delivery mode.
+- browser-based access is the primary delivery mode;
+- every supported currency has two minor-unit digits.
 
 ## 16. Summary
 
