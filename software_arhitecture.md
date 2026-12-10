@@ -255,6 +255,12 @@ The database should include the following main entities:
 4. Backend returns JSON summary to frontend.
 5. Frontend renders the financial overview.
 
+### Archive and restore income
+
+1. The dashboard starts in the Active view. The Archived view uses the same search, filters, and sorting.
+2. The frontend sends the requested archive state to the income API when the user selects **Archive** or **Restore**.
+3. The backend updates the record and returns its current state. The frontend reloads the list and returns to a valid page if the current page becomes empty.
+
 ## 9. API design
 
 The backend should expose a REST API with JSON payloads.
@@ -274,6 +280,10 @@ The backend should expose a REST API with JSON payloads.
 - GET /api/summary
 - GET /api/invoices
 - POST /api/invoices
+
+### Income archive endpoints
+
+The React frontend calls the income REST endpoints. The contract defines the archive filter, the archive update route, and their responses. [Income archive REST contract](contracts/income_archive.md)
 
 ### API conventions
 

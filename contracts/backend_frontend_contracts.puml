@@ -13,6 +13,11 @@ FE --> BE : REST/JSON + gRPC-compatible contracts
 BE --> DB : SQL queries and transactions
 
 package "Backend Contracts" {
+  interface "Income archive REST API" as IncomeArchive {
+    + GET /api/incomes (archived)
+    + PATCH /api/incomes/{id}/archive
+  }
+
   interface "AuthService" as AuthS {
     + Register(RegisterRequest) : AuthResponse
     + Login(LoginRequest) : AuthResponse
@@ -85,12 +90,14 @@ class "SummaryResponse" as SumMsg {
   + transaction_count: int32
 }
 
+BE ..> IncomeArchive
 BE ..> AuthS
 BE ..> TxnS
 BE ..> CatS
 BE ..> SumS
 BE ..> InvS
 
+FE ..> IncomeArchive
 FE ..> AuthS
 FE ..> TxnS
 FE ..> CatS

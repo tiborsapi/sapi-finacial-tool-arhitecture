@@ -232,6 +232,12 @@ Indexes should be added for high-use access patterns, for example:
 - invoices.user_id index;
 - invoices.transaction_id index.
 
+### Income archive storage
+
+The income API stores archive status in `incomes.archived` as `BOOLEAN NOT NULL DEFAULT FALSE`. Migration `0002_archive_incomes.sql` adds the column, so pre-existing records remain active and new records default to active. SQLx applies the migrations in order during backend startup and tracks applied versions.
+
+The `incomes_archived_received_on_idx` index covers archive status and the default order of `received_on DESC, id ASC`. Listing uses one read-only database snapshot for both the page of records and its counts and totals. Archive and restore update the archive flag in a single statement and change `updated_at` only when the status changes.
+
 ## 10. Migration strategy
 
 The application should use migrations to evolve the schema safely.
