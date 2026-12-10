@@ -41,6 +41,10 @@ message Transaction {
   string invoice_reference = 8;
   string created_at = 9;
   string updated_at = 10;
+  // ISO 4217 code of the amount, for example "USD" or "HUF".
+  string currency = 11;
+  // The amount in the display currency of the list; unset without a usable rate.
+  optional string converted_amount = 12;
 }
 
 message Invoice {
@@ -81,6 +85,7 @@ message CreateTransactionRequest {
   string date = 4;
   string description = 5;
   string invoice_reference = 6;
+  string currency = 7; // USD when empty
 }
 
 message UpdateTransactionRequest {
@@ -91,6 +96,7 @@ message UpdateTransactionRequest {
   string date = 5;
   string description = 6;
   string invoice_reference = 7;
+  string currency = 8;
 }
 
 message ListTransactionsRequest {
@@ -99,11 +105,18 @@ message ListTransactionsRequest {
   string from_date = 3;
   string to_date = 4;
   string category_id = 5;
+  string currency = 6;         // only records stored in this currency
+  string display_currency = 7; // currency of the total and converted amounts; USD when empty
 }
 
 message ListTransactionsResponse {
   repeated Transaction transactions = 1;
   int32 total = 2;
+  string display_currency = 3;
+  string total_amount = 4;     // sum of the convertible records, in display_currency
+  bool incomplete = 5;         // true when some records have no usable rate
+  int32 unconverted_count = 6;
+  string rates_as_of = 7;      // date of the newest rate used
 }
 
 message CreateCategoryRequest {
@@ -180,4 +193,59 @@ message ListInvoicesRequest {
 message ListInvoicesResponse {
   repeated Invoice invoices = 1;
   int32 total = 2;
+}
+
+message Currency {
+  string code = 1;  // ISO 4217
+  string name = 2;
+  string symbol = 3;
+  int32 minor_units = 4;
+}
+
+message ListCurrenciesResponse {
+  string default_currency = 1 [json_name = "default"];
+  repeated Currency currencies = 2;
+}
+
+// Rates are quoted against EUR: 1 EUR = rate units of the currency.
+message ExchangeRate {
+  string currency = 1;
+  string date = 2;
+  string rate = 3;   // decimal kept as text so no precision is lost
+  string source = 4; // "provider" or "manual"
+}
+
+message ListExchangeRatesRequest {
+  string date = 1; // today when empty
+}
+
+message ListExchangeRatesResponse {
+  repeated ExchangeRate rates = 1;
+}
+
+message SetExchangeRateRequest {
+  string date = 1;
+  string currency = 2; // any supported currency except EUR
+  string rate = 3;
+}
+
+message RefreshExchangeRatesResponse {
+  int64 stored = 1;
+}
+
+// Body of every error response. The client translates "code" and falls back
+// to the English "error" text.
+message ErrorResponse {
+  string error = 1;
+  string code = 2;
+}
+
+service CurrencyService {
+  rpc ListCurrencies(Empty) returns (ListCurrenciesResponse);
+}
+
+service ExchangeRateService {
+  rpc ListExchangeRates(ListExchangeRatesRequest) returns (ListExchangeRatesResponse);
+  rpc SetExchangeRate(SetExchangeRateRequest) returns (Empty);
+  rpc RefreshExchangeRates(Empty) returns (RefreshExchangeRatesResponse);
 }

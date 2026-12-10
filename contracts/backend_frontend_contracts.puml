@@ -7,10 +7,12 @@ actor User
 component "React Frontend" as FE
 component "Rust Backend" as BE
 database "PostgreSQL" as DB
+cloud "Exchange rate provider\n(Frankfurter / ECB)" as RP
 
 User --> FE : Uses finance dashboard
 FE --> BE : REST/JSON + gRPC-compatible contracts
 BE --> DB : SQL queries and transactions
+BE --> RP : Currency codes and dates only
 
 package "Backend Contracts" {
   interface "AuthService" as AuthS {
@@ -40,6 +42,16 @@ package "Backend Contracts" {
     + CreateInvoice(CreateInvoiceRequest) : Invoice
     + ListInvoices(ListInvoicesRequest) : ListInvoicesResponse
   }
+
+  interface "CurrencyService" as CurS {
+    + ListCurrencies(Empty) : ListCurrenciesResponse
+  }
+
+  interface "ExchangeRateService" as ExS {
+    + ListExchangeRates(ListExchangeRatesRequest) : ListExchangeRatesResponse
+    + SetExchangeRate(SetExchangeRateRequest) : Empty
+    + RefreshExchangeRates(Empty) : RefreshExchangeRatesResponse
+  }
 }
 
 class "User" as UserMsg {
@@ -58,6 +70,8 @@ class "Transaction" as TxnMsg {
   + date: string
   + description: string
   + invoice_reference: string
+  + currency: string
+  + converted_amount: string [0..1]
 }
 
 class "Category" as CatMsg {
@@ -85,16 +99,34 @@ class "SummaryResponse" as SumMsg {
   + transaction_count: int32
 }
 
+class "Currency" as CurMsg {
+  + code: string
+  + name: string
+  + symbol: string
+  + minor_units: int32
+}
+
+class "ExchangeRate" as RateMsg {
+  + currency: string
+  + date: string
+  + rate: string
+  + source: string
+}
+
 BE ..> AuthS
 BE ..> TxnS
 BE ..> CatS
 BE ..> SumS
 BE ..> InvS
+BE ..> CurS
+BE ..> ExS
 
 FE ..> AuthS
 FE ..> TxnS
 FE ..> CatS
 FE ..> SumS
 FE ..> InvS
+FE ..> CurS
+FE ..> ExS
 
 @enduml
