@@ -41,6 +41,7 @@ package "Backend Contracts" {
   interface "InvoiceService" as InvS {
     + CreateInvoice(CreateInvoiceRequest) : Invoice
     + ListInvoices(ListInvoicesRequest) : ListInvoicesResponse
+    + UpdateInvoiceStatus(UpdateInvoiceStatusRequest) : Invoice
   }
 
   interface "CurrencyService" as CurS {
@@ -83,13 +84,13 @@ class "Category" as CatMsg {
 
 class "Invoice" as InvMsg {
   + id: string
-  + user_id: string
-  + transaction_id: string
+  + transaction_id: string?
   + invoice_number: string
-  + amount: string
-  + issue_date: string
-  + due_date: string
-  + notes: string
+  + amount_cents: int64
+  + issued_on: date
+  + due_on: date
+  + status: open|paid|overdue
+  + notes: string?
 }
 
 class "SummaryResponse" as SumMsg {
